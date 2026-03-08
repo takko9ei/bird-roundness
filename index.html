@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>鸟类圆度检测</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>鸟类圆度检测</h1>
+    <p class="subtitle">上传图片，检测鸟类并分析蓬松度（圆度指数）</p>
+
+    <div class="upload-zone" id="uploadZone" role="button" tabindex="0" aria-label="选择或拖拽图片上传">
+      <div class="icon">🦜</div>
+      <p>点击选择多张图片，或拖拽到此处</p>
+      <p class="hint">支持 JPG、PNG 等常见图片格式</p>
+      <p class="files-count" id="filesCount" aria-live="polite"></p>
+      <input type="file" id="fileInput" accept="image/*" multiple />
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn-detect" id="btnDetect" disabled>开始检测</button>
+    </div>
+
+    <div class="loading" id="loading" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <span class="loading-text">正在检测与分析，请稍候…</span>
+    </div>
+
+    <section class="results-section" id="resultsSection">
+      <h2 class="results-title">检测结果</h2>
+      <div class="results-grid" id="resultsGrid"></div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
