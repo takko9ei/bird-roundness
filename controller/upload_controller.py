@@ -4,6 +4,7 @@ Delegates image processing to the service layer; no business logic here.
 """
 
 from fastapi import APIRouter, File, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from service.image_service import process_image
 
@@ -27,6 +28,6 @@ async def upload_images(files: list[UploadFile] = File(...)):
         filename = file.filename or "unnamed"
         print(f"[Upload] Processing: {filename}")
         data = await file.read()
-        result = process_image(data, filename)
+        result = await run_in_threadpool(process_image, data, filename)
         results.append(result)
     return results

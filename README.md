@@ -1,86 +1,62 @@
 # bird-roundness
 
-Backend: FastAPI. Frontend: static HTML/CSS/JS. Detects birds in images (YOLOv8-seg), extracts body core via distance transform, fits an ellipse, and returns a roundness score (short axis / long axis).
-
-**Python**: The code uses type syntax that requires **Python 3.10+** (`X | None`, `list[...]`, `dict[...]`). The versions in `requirements.txt` are minimums and are compatible with 3.10–3.13. On **Python 3.14**, the code runs as-is, but `opencv-python` may not yet provide prebuilt wheels; if `pip install` fails, use Python 3.12 or 3.13, or build OpenCV from source.
-
----
-
-### 项目简介（中文）
-
-观鸟者常偏爱圆润可爱的小鸟。bird-roundness 用于检测上传照片中鸟类身体的圆度，判断其轮廓是否接近球形；支持通过网页界面操作与批量上传多张图片。
-
-**技术栈**：后端 FastAPI（Python），前端静态 HTML/CSS/JavaScript。核心依赖 **OpenCV**（距离变换、轮廓与椭圆拟合）与 **Ultralytics YOLOv8** 实例分割（yolov8n-seg），用于从图像中分割出鸟类并提取躯干区域。
-
----
-
-### プロジェクト概要（日本語）
-
-バーダーは丸く愛らしい小鳥を好むことが多い。bird-roundness はアップロードした写真に写った鳥の体の円度を検出し、輪郭が球に近いかを判定する。Web の GUI で操作でき、複数画像の一括アップロードに対応する。
-
-**技術スタック**：バックエンドは FastAPI（Python）、フロントは静的 HTML/CSS/JavaScript。コアライブラリは **OpenCV**（距離変換・輪郭・楕円フィッティング）と **Ultralytics YOLOv8** インスタンスセグメンテーション（yolov8n-seg）。YOLO で鳥領域を分割し、OpenCV で胴体領域を抽出する。
-
----
-
-### Project overview (English)
-
-Birders often enjoy round, plump-looking birds. bird-roundness detects how round the bird’s body is in uploaded photos—i.e. whether its outline is close to a ball—and supports a web GUI and batch upload of multiple images.
-
-**Tech stack**: Backend FastAPI (Python), frontend static HTML/CSS/JavaScript. Core libraries: **OpenCV** (distance transform, contours, ellipse fitting) and **Ultralytics YOLOv8** instance segmentation (yolov8n-seg) to segment birds and extract the body region.
-
----
+在照片中分割鸟类并测量身体核心的投影圆度。支持网页批量上传，后端为 FastAPI，前端为静态 HTML、CSS 和 JavaScript。
 
 ## 中文
 
 ### 使用方法
 
-1. 启动后端：在项目根目录执行 `python -m uvicorn main:app --reload`，默认地址为 `http://127.0.0.1:8000`。
-2. 打开前端：用浏览器打开项目根目录下的 `index.html`（可直接双击，或通过任意静态文件服务器访问）。
-3. 上传：在页面中点击或拖拽选择多张图片，点击「开始检测」。
-4. 结果：页面会展示每张图处理后的图像（带拟合椭圆）和蓬松度（圆度指数，保留两位小数百分比）。
+1. 在项目根目录执行 `python -m pip install -r requirements.txt`。本机评估使用 Python 3.12。
+2. 执行 `python -m uvicorn main:app --reload`，默认地址为 `http://127.0.0.1:8000`。
+3. 在浏览器打开 `index.html`，点击或拖拽选择图片，再点击「开始检测」。
+4. 有效结果显示矩法圆度、AMS 对照轴比、两法差和三次极差。绿色椭圆表示中位读数对应的矩法等效椭圆。多只候选鸟得分接近时，页面会标注歧义。
 
-接口说明：`POST /api/upload` 接收 `multipart/form-data`，字段名为 `files`，返回 JSON 数组，每项包含 `filename`、`image_base64`、`roundness`。
+| 环境变量 | 默认值 | 用途 |
+|---|---|---|
+| `BIRD_MODEL` | `yolo26s-seg.pt` | Ultralytics 实例分割权重的名称或本地路径。首次使用默认权重会自动下载。可指定仓库内的 `yolov8n-seg.pt`，仍使用新测量管线。 |
+| `BIRD_CORE_FRACTION` | `0.5` | 开运算比例系数 `f`，有效范围 `0 < f ≤ 1`。 |
 
-### 部署
+例如，使用仓库内的旧模型权重启动服务：
 
-- **依赖**：需 **Python 3.10+**（代码中使用了 `X | None`、`list[...]` 等类型语法）。执行 `pip install -r requirements.txt`。若使用 **Python 3.14**，`opencv-python` 可能尚无预编译 wheel，安装失败时可改用 3.12/3.13 或自行编译 OpenCV。首次运行会自动下载 YOLOv8 分割权重 `yolov8n-seg.pt`。
-- **后端**：生产环境可用 `uvicorn main:app --host 0.0.0.0 --port 8000`；若用反向代理（如 Nginx），需配置静态资源或单独托管前端。
-- **前端**：将 `index.html`、`styles.css`、`app.js` 放在同一目录，通过 Web 服务器提供；若后端与前端不同域，需保证后端 CORS 允许该域（当前为允许所有来源）。
+```sh
+BIRD_MODEL=yolov8n-seg.pt python -m uvicorn main:app
+```
 
----
+部署时可独立托管 `index.html`、`app.js` 和 `styles.css`，并在 `app.js` 中使用部署后的 API 地址。
+
+### 圆度定义与测量流程
+
+圆度是**身体核心掩膜的二阶中心矩等效椭圆的短轴除以长轴**，定义与 `regionprops` 的短轴长除以长轴长一致。接近 1 表示照片里的投影接近圆形。姿态和拍摄视角会改变投影轴比，结果只能在姿态和视角相近时比较。
+
+1. 默认用 YOLO26s-seg，以原图 640、原图 960、水平翻转 640 推理三次。`retina_masks=True` 让掩膜直接对应源图尺寸。掩膜尺寸不符时，该图片立即返回错误。
+2. 每次只考虑置信度至少 0.5 的 `bird`。候选分数为 `置信度 × sqrt(掩膜面积比例) + 0.10 × 居中度`，居中度由掩膜质心到图像中心的归一化距离得到。记录首名相对次名的得分领先比例，三次取最小可用值，低于 10% 时标注 `ambiguous`。
+3. 取掩膜前景距离变换的第 99.5 百分位作为 `Dmax`，以半径约为 `f × Dmax` 的圆盘做形态学开运算。对核心直接计算矩法等效椭圆和 `fitEllipseAMS` 对照轴比。
+4. 三次都有效且在还原翻转后仍选中同一鸟区域时，取矩法轴比中位数。AMS 和两法差来自中位读数对应的掩膜。以三次矩法读数的极差表示不确定度。
+
+原始掩膜贴边、面积比例超出 0.5%–90%、紧实度（面积除以凸包面积）低于 0.60、核心分裂或保留面积不足原掩膜的 25%、两法轴比差超过 0.05、三次极差超过 0.05，均会显示「无法可靠测量」和原因。鸟类置信度不足、核心无法拟合或多次选中的掩膜与首个有效掩膜的 IoU 小于 0.50，也会拒绝测量。掩膜受遮挡、飞行时翅膀张开或尾部伸展时，拒绝较常见。
+
+### API
+
+`POST /api/upload` 接收多个 `multipart/form-data` 文件，字段名为 `files`，返回 JSON 数组。保留 `filename`、`image_base64`（PNG）和 `roundness`。新增 `ams_roundness`、`method_difference`、`uncertainty`、`instance_score_margin`、`ambiguous` 和 `rejection_reason`。拒绝时各测量值为 `null`，`error` 提供可读原因。只有一只合格候选时，得分领先比例为 `null`。
+
+### 评估
+
+在项目根目录运行 `python eval/run_eval.py`。脚本自动下载并校验评估照片，生成 [新旧管线对比结果](eval/RESULTS.md)。
+
+复现报告中的历史基线时，另外创建一个 Python 3.12 虚拟环境，为其安装 `ultralytics==8.3.161`、`numpy==1.26.4`、`opencv-python==4.11.0.86`、`torch==2.7.1` 和 `torchvision==0.22.1`，然后从新管线的环境执行：
+
+```sh
+python eval/run_eval.py --legacy-python /path/to/legacy-venv/bin/python
+```
 
 ## 日本語
 
-### 使い方
+写真から鳥の胴体領域を抽出し、二次中心モーメントによる等価楕円の短軸と長軸の比を求める。姿勢や撮影角度が変わると投影の軸比も変わるため、同程度の姿勢と角度で撮影した写真を比較する。
 
-1. バックエンド起動：プロジェクトルートで `python -m uvicorn main:app --reload` を実行。既定では `http://127.0.0.1:8000`。
-2. フロントを開く：ルートの `index.html` をブラウザで開く（ダブルクリック、または静的ファイルサーバーで配信）。
-3. アップロード：画面でクリックまたはドラッグで画像を複数選択し、「开始检测」をクリック。
-4. 結果：各画像の処理結果（楕円付き）と蓬松度（円度、小数点2桁の百分率）が表示される。
-
-API：`POST /api/upload` は `multipart/form-data`、フィールド名 `files`。応答は JSON 配列。各要素は `filename`、`image_base64`、`roundness` を含む。
-
-### デプロイ
-
-- **依存**：**Python 3.10 以上**必須（コードで `X | None` 等の型構文を使用）。`pip install -r requirements.txt`。**Python 3.14** では `opencv-python` の wheel が未対応のことがあり、失敗時は 3.12/3.13 を利用するか OpenCV をソースからビルド。初回実行時に YOLOv8 セグメンテーション重み `yolov8n-seg.pt` を自動取得。
-- **バックエンド**：本番は `uvicorn main:app --host 0.0.0.0 --port 8000` 等。リバースプロキシ（Nginx 等）を使う場合は静的配信またはフロントの別ホスト設定が必要。
-- **フロント**：`index.html` / `styles.css` / `app.js` を同一ディレクトリに置き Web サーバーで配信。バックエンドと別オリジンの場合は CORS で許可する（現状は全オリジン許可）。
-
----
+プロジェクトルートで `python -m pip install -r requirements.txt`、`python -m uvicorn main:app --reload` の順に実行する。ブラウザーで `index.html` を開き、画像を選択して「开始检测」をクリックする。既定の重みは `yolo26s-seg.pt`。切れたマスクや推論ごとのばらつきなどで信頼性が不足する場合は、画面に理由が表示され、円度の数値は返らない。
 
 ## English
 
-### Usage
+Roundness is the minor-to-major axis ratio of the ellipse that shares the body-core mask’s second central moments. Pose and camera angle change the projected ratio, so compare photos taken in similar poses and from similar viewpoints.
 
-1. Start the backend: from the project root run `python -m uvicorn main:app --reload`. Default base URL is `http://127.0.0.1:8000`.
-2. Open the frontend: open `index.html` in the project root in a browser (e.g. double‑click or serve via any static file server).
-3. Upload: select one or more images by click or drag‑and‑drop, then click the “开始检测” button.
-4. Results: the page shows the processed image (with fitted ellipse) and the roundness index (percentage to two decimal places) for each file.
-
-API: `POST /api/upload` accepts `multipart/form-data` with field name `files`. Response is a JSON array; each item has `filename`, `image_base64`, and `roundness`.
-
-### Deployment
-
-- **Dependencies**: Python 3.10+ required (code uses `X | None`, `list[...]`, `dict[...]`). Run `pip install -r requirements.txt`. On Python 3.14, `opencv-python` may lack prebuilt wheels; if install fails, use 3.12/3.13 or build OpenCV from source. The first run downloads the YOLOv8 segmentation weights `yolov8n-seg.pt`.
-- **Backend**: For production, e.g. `uvicorn main:app --host 0.0.0.0 --port 8000`. If using a reverse proxy (e.g. Nginx), configure static serving or host the frontend separately.
-- **Frontend**: Place `index.html`, `styles.css`, and `app.js` in the same directory and serve them with a web server. If the frontend is on a different origin, ensure the backend CORS settings allow it (current config allows all origins).
+From the project root, run `python -m pip install -r requirements.txt` and `python -m uvicorn main:app --reload`. Open `index.html` in a browser, select images and click “开始检测”. The default weights are `yolo26s-seg.pt`. Results display the moments-based ratio, an AMS fit for comparison, and the range across three predictions. If a quality check fails, the result gives a reason and leaves the measurement fields empty.
