@@ -16,6 +16,7 @@ from ultralytics import YOLO
 
 from service.roundness import (
     DEFAULT_CORE_FRACTION,
+    RAW_SOLIDITY_WARNING_THRESHOLD,
     CoreMeasurement,
     MeasurementRejected,
     measure_mask,
@@ -40,6 +41,7 @@ class BirdMeasurement:
     uncertainty: float
     instance_score_margin: float | None
     ambiguous: bool
+    low_raw_solidity: bool
 
 
 def _get_model() -> YOLO:
@@ -140,7 +142,8 @@ def measure_bird(
         failure = MeasurementRejected("unstable", "多次推理得到的轴比波动过大。")
         failure.ambiguous = ambiguous
         raise failure
-    return BirdMeasurement(median, uncertainty, margin, ambiguous)
+    low_raw_solidity = any(m.raw_solidity < RAW_SOLIDITY_WARNING_THRESHOLD for m in measurements)
+    return BirdMeasurement(median, uncertainty, margin, ambiguous, low_raw_solidity)
 
 
 def _save_debug_image(filename: str, core: np.ndarray) -> None:
@@ -162,6 +165,7 @@ def process_image(image_bytes: bytes, filename: str) -> dict[str, Any]:
         "uncertainty": None,
         "instance_score_margin": None,
         "ambiguous": None,
+        "warnings": [],
         "rejection_reason": None,
     }
     if img is None:
@@ -176,6 +180,8 @@ def process_image(image_bytes: bytes, filename: str) -> dict[str, Any]:
         core = measurement.core
         _save_debug_image(filename, core.core)
         cv2.ellipse(img, core.ellipse, (0, 255, 0), 2)
+        if measurement.low_raw_solidity:
+            result["warnings"].append("low_raw_solidity")
         result.update(
             roundness=core.roundness,
             ams_roundness=core.ams_roundness,

@@ -8,6 +8,8 @@ import numpy as np
 
 DEFAULT_CORE_FRACTION = 0.5
 MAX_METHOD_DISAGREEMENT = 0.05
+MIN_CORE_SOLIDITY = 0.75
+RAW_SOLIDITY_WARNING_THRESHOLD = 0.60
 
 
 class MeasurementRejected(ValueError):
@@ -23,6 +25,14 @@ class CoreMeasurement:
     ams_roundness: float
     ellipse: tuple
     core: np.ndarray
+    raw_solidity: float
+    core_solidity: float
+
+
+def _solidity(mask: np.ndarray, contours: list, area: int) -> float:
+    hull_mask = np.zeros_like(mask)
+    cv2.fillConvexPoly(hull_mask, cv2.convexHull(np.vstack(contours)), 1)
+    return area / cv2.countNonZero(hull_mask)
 
 
 def measure_mask(
@@ -42,29 +52,32 @@ def measure_mask(
     x, y, width, height = cv2.boundingRect(mask)
     x0, y0 = x - 1, y - 1
     roi = mask[y0:y + height + 1, x0:x + width + 1].copy()
-    contours, _ = cv2.findContours(roi, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    hull = cv2.convexHull(np.vstack(contours))
-    hull_mask = np.zeros_like(roi)
-    cv2.fillConvexPoly(hull_mask, hull, 1)
-    if mask_area / cv2.countNonZero(hull_mask) < 0.60:
-        raise MeasurementRejected("low_solidity", "鸟的分割轮廓过于零散或凹陷。")
 
     distance = cv2.distanceTransform(roi, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
     dmax = np.percentile(distance[roi != 0], 99.5)
     radius = int(round(core_fraction * dmax))
-    # Exact Euclidean disk opening. Distance > r erodes a closed disk of radius r.
-    # Distance <= r from the surviving pixels dilates it by the same disk.
-    eroded_background = (distance <= radius).astype(np.uint8)
+    # Squared pixel distances are integers. The midpoint after r² keeps the
+    # same closed disk while absorbing distance-transform roundoff at its edge.
+    disk_limit = sqrt(radius * radius + 0.5)
+    eroded_background = (distance <= disk_limit).astype(np.uint8)
     if eroded_background.all():
         raise MeasurementRejected("core_area", "提取到的身体核心面积过小。")
     distance_to_core = cv2.distanceTransform(
         eroded_background, cv2.DIST_L2, cv2.DIST_MASK_PRECISE
     )
-    core = ((distance_to_core <= radius) & (roi != 0)).astype(np.uint8)
-    if cv2.countNonZero(core) < 0.25 * mask_area:
+    core = ((distance_to_core <= disk_limit) & (roi != 0)).astype(np.uint8)
+    core_area = cv2.countNonZero(core)
+    if core_area < 0.25 * mask_area:
         raise MeasurementRejected("core_area", "提取到的身体核心面积过小。")
     if cv2.connectedComponents(core, connectivity=8)[0] != 2:
         raise MeasurementRejected("split_core", "身体核心分裂成多块。")
+
+    contours, _ = cv2.findContours(core, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    core_solidity = _solidity(core, contours, core_area)
+    # The opened torso should be nearly convex. Allow up to a quarter of its
+    # convex hull to be empty for natural contour dents and mask imperfections.
+    if core_solidity < MIN_CORE_SOLIDITY:
+        raise MeasurementRejected("low_core_solidity", "提取到的身体核心轮廓凹陷过深或存在过大空洞。")
 
     moments = cv2.moments(core, binaryImage=True)
     area = moments["m00"]
@@ -73,7 +86,6 @@ def measure_mask(
         [moments["mu11"], moments["mu02"]],
     ]) / area
     (minor, major), directions = np.linalg.eigh(covariance)
-    contours, _ = cv2.findContours(core, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     contour = contours[0]
     if minor <= 0 or len(contour) < 5:
         raise MeasurementRejected("invalid_core", "身体核心形状不足以计算等效椭圆。")
@@ -92,4 +104,6 @@ def measure_mask(
         (4 * sqrt(major), 4 * sqrt(minor)),
         degrees(atan2(direction_y, direction_x)),
     )
-    return CoreMeasurement(roundness, ams_roundness, ellipse, core)
+    raw_contours, _ = cv2.findContours(roi, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    raw_solidity = _solidity(roi, raw_contours, mask_area)
+    return CoreMeasurement(roundness, ams_roundness, ellipse, core, raw_solidity, core_solidity)

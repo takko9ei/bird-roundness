@@ -199,6 +199,12 @@ function showResults(items) {
       warning.textContent = "多只鸟的候选得分接近，主鸟选择存在歧义。";
       info.appendChild(warning);
     }
+    if (item.warnings?.includes("low_raw_solidity")) {
+      const warning = document.createElement("p");
+      warning.className = "roundness-label";
+      warning.textContent = "原始掩膜紧实度偏低，常见于长喙或展开的尾羽。";
+      info.appendChild(warning);
+    }
     card.appendChild(info);
 
     resultsGrid.appendChild(card);

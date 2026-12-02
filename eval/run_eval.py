@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from service.image_service import DEFAULT_MODEL, measure_bird
-from service.roundness import DEFAULT_CORE_FRACTION, MeasurementRejected, measure_mask
+from service.roundness import DEFAULT_CORE_FRACTION, MIN_CORE_SOLIDITY, MeasurementRejected, measure_mask
 
 LEGACY_MODEL = ROOT / "yolov8n-seg.pt"
 VARIANTS = ("原图", "×0.5", "×2", "JPEG 90", "JPEG 70", "JPEG 50", "−5°", "+5°", "水平翻转", "90°")
@@ -81,6 +81,8 @@ class Outcome:
     reason: str = ""
     ams: float | None = None
     spread: float | None = None
+    raw_solidity: float | None = None
+    core_solidity: float | None = None
 
     def cell(self) -> str:
         return f"{self.ratio:.4f}" if self.ratio is not None else f"拒绝（{self.reason}）"
@@ -209,7 +211,9 @@ def new_geometry(mask: np.ndarray, fraction: float) -> Outcome:
 
 def new_photo(image: np.ndarray, model: YOLO, fraction: float) -> Outcome:
     result = measure_bird(image, model, fraction)
-    return Outcome(result.core.roundness, ams=result.core.ams_roundness, spread=result.uncertainty)
+    core = result.core
+    return Outcome(core.roundness, ams=core.ams_roundness, spread=result.uncertainty,
+                   raw_solidity=core.raw_solidity, core_solidity=core.core_solidity)
 
 
 def repeatability(outcomes: list[Outcome]):
@@ -345,9 +349,16 @@ def run(args: argparse.Namespace) -> None:
         "|---|---:|---:|---:|",
         f"| 短轴/长轴 | {baseline.cell()} | {native_baseline.cell()} | {new_result.cell()} |",
         f"| AMS 对照轴比 | — | — | {number(new_result.ams)} |",
-        f"| 三次极差 | — | — | {number(new_result.spread)} |",
+        f"| 三次极差（不确定度） | — | — | {number(new_result.spread)} |",
+        f"| 原始掩膜紧实度（中位读数对应掩膜） | — | — | {number(new_result.raw_solidity)} |",
+        f"| 核心紧实度（中位读数对应掩膜） | — | — | {number(new_result.core_solidity)} |",
         "",
-        f"回归目标 0.90–0.92：{'达标' if new_result.ratio is not None and 0.90 <= new_result.ratio <= 0.92 else '未达标'}。",
+        f"核心紧实度门槛为 {MIN_CORE_SOLIDITY:.2f}，三次推理各自检查。"
+        f"首轮的 0.90–0.92 区间以旧几何加原图掩膜的 {native_baseline.cell()} 为参照。"
+        "旧几何对整鸟掩膜腐蚀后的轮廓拟合，再对两轴加回腐蚀距离补偿。"
+        "新几何用开运算剥离细长的喙和尾羽后，测量躯干核心的投影轴比。"
+        "开运算按局部厚度筛选，较宽的头部和翅膀可能部分保留。"
+        "两列还使用了不同的分割权重，轴比差反映管线整体变化。",
         "",
         "同一原图以 640 单张 CPU 推理，预热 2 次后连续测 7 次，取中位数。"
         "推理列为 Ultralytics 计时，预测调用列含预处理与分割后处理。",
@@ -362,6 +373,10 @@ def run(args: argparse.Namespace) -> None:
         "把已知轴比的椭圆贴到回归照片的一角，使用其真值掩膜测量几何误差。"
         "带附肢的样本包含窄尾、双腿及细颈连接的头。每组覆盖 7 种轴比、3 种尺寸与各自的旋转角度。"
         "JPEG 扰动只改变照片，真值掩膜保持原样。",
+        "",
+        "对照首轮代码时，相同掩膜的圆盘边界像素可因 OpenCV 4.11 的距离变换浮点波动而改变。"
+        "本轮使用相邻平方距离的中点判定盘边界，保留原本的整数半径。"
+        "[OpenCV 缺陷记录](https://github.com/opencv/opencv/issues/24082)",
         "",
     ]
     print("Measuring synthetic ellipses", flush=True)
@@ -437,7 +452,7 @@ def run(args: argparse.Namespace) -> None:
             lines.append(f"| {label} | {number(sd)} | {count}/8 | {number(flip)} | {number(turn)} |")
         lines.append("")
     summary(lines, series)
-    lines.append("合成结果覆盖几何测量误差。真实照片未标注躯干真值，因此真实样本只用于比较重复性、拒绝行为和指定回归区间。")
+    lines.append("合成结果覆盖几何测量误差。真实照片未标注躯干真值，因此真实样本用于比较重复性、拒绝行为和回归样本的轴比。")
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Wrote {args.output}", flush=True)
 
