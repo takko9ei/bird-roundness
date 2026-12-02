@@ -35,9 +35,10 @@ env/
 
 # Debug / local output
 debug_output/
+.eval-cache/
 
-# Ultralytics / YOLO (optional: remove if you want to track weights)
-# *.pt
+# Keep existing tracked weights and ignore locally downloaded models
+*.pt
 
 # OS
 .DS_Store

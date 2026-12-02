@@ -170,7 +170,7 @@ function showResults(items) {
     const valueEl = document.createElement("p");
     valueEl.className = "roundness-value";
 
-    if (item.roundness != null && item.roundness !== undefined) {
+    if (item.roundness != null) {
       const percent = (item.roundness * 100).toFixed(2);
       valueEl.textContent = percent + "%";
       if (item.roundness >= 0.8) {
@@ -181,10 +181,30 @@ function showResults(items) {
         valueEl.classList.add("low");
       }
     } else {
-      valueEl.textContent = "未检测到鸟类或无法计算";
+      valueEl.textContent = item.error || "无法可靠测量";
       valueEl.classList.add("none");
     }
     info.appendChild(valueEl);
+    if (item.ams_roundness != null && item.method_difference != null && item.uncertainty != null) {
+      const details = document.createElement("p");
+      details.className = "roundness-label";
+      details.textContent = `AMS ${(item.ams_roundness * 100).toFixed(2)}% · ` +
+        `两法差 ${(item.method_difference * 100).toFixed(2)} 个百分点 · ` +
+        `三次极差 ${(item.uncertainty * 100).toFixed(2)} 个百分点`;
+      info.appendChild(details);
+    }
+    if (item.ambiguous) {
+      const warning = document.createElement("p");
+      warning.className = "roundness-label";
+      warning.textContent = "多只鸟的候选得分接近，主鸟选择存在歧义。";
+      info.appendChild(warning);
+    }
+    if (item.warnings?.includes("low_raw_solidity")) {
+      const warning = document.createElement("p");
+      warning.className = "roundness-label";
+      warning.textContent = "原始掩膜紧实度偏低，常见于长喙或展开的尾羽。";
+      info.appendChild(warning);
+    }
     card.appendChild(info);
 
     resultsGrid.appendChild(card);
