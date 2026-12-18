@@ -94,7 +94,13 @@ btnDetect.addEventListener("click", async function () {
     });
 
     if (!response.ok) {
-      throw new Error("请求失败: " + response.status);
+      let detail = "";
+      try {
+        detail = (await response.json()).detail || "";
+      } catch (e) {
+        // Non-JSON error body; fall through to the status-only message.
+      }
+      throw new Error("请求失败: " + response.status + (detail ? "\n" + detail : ""));
     }
 
     const data = await response.json();

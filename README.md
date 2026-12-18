@@ -39,7 +39,7 @@ BIRD_MODEL=yolov8n-seg.pt python -m uvicorn main:app
 
 ### API
 
-`POST /api/upload` 接收多个 `multipart/form-data` 文件，字段名为 `files`，返回 JSON 数组。保留 `filename`、`image_base64`（PNG）和 `roundness`。结果还包含 `ams_roundness`、`method_difference`、`uncertainty`、`instance_score_margin`、`ambiguous`、`rejection_reason` 和 `warnings`。有效结果的 `warnings` 数组可包含 `low_raw_solidity`。拒绝时各测量值为 `null`，`error` 提供可读原因，核心紧实度不足时原因代码为 `low_core_solidity`。只有一只合格候选时，得分领先比例为 `null`。
+`POST /api/upload` 接收多个 `multipart/form-data` 文件，字段名为 `files`，返回 JSON 数组。单次最多 20 张、单张不超过 20 MiB、总大小不超过 100 MiB，超限返回 HTTP 413（限额见 `controller/upload_limits.py`）。保留 `filename`、`image_base64`（PNG）和 `roundness`。结果还包含 `ams_roundness`、`method_difference`、`uncertainty`、`instance_score_margin`、`ambiguous`、`rejection_reason` 和 `warnings`。有效结果的 `warnings` 数组可包含 `low_raw_solidity`。拒绝时各测量值为 `null`，`error` 提供可读原因，核心紧实度不足时原因代码为 `low_core_solidity`。只有一只合格候选时，得分领先比例为 `null`。
 
 ### 评估
 
