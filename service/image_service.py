@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
+from service.config import parse_core_fraction
 from service.roundness import (
     DEFAULT_CORE_FRACTION,
     RAW_SOLIDITY_WARNING_THRESHOLD,
@@ -172,7 +173,10 @@ def process_image(image_bytes: bytes, filename: str) -> dict[str, Any]:
         return {**result, "error": "无法可靠测量：无法解码图片。", "rejection_reason": "decode"}
 
     try:
-        fraction = float(os.environ.get("BIRD_CORE_FRACTION", DEFAULT_CORE_FRACTION))
+        fraction = parse_core_fraction(os.environ.get("BIRD_CORE_FRACTION"))
+    except ValueError as exc:
+        return {**result, "error": f"服务配置错误：{exc}", "rejection_reason": "config"}
+    try:
         measurement = measure_bird(img, _get_model(), fraction)
     except MeasurementRejected as exc:
         result.update(error=f"无法可靠测量：{exc}", rejection_reason=exc.reason, ambiguous=exc.ambiguous)
