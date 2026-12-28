@@ -15,6 +15,7 @@
 |---|---|---|
 | `BIRD_MODEL` | `yolo26s-seg.pt` | Ultralytics 实例分割权重的名称或本地路径。首次使用默认权重会自动下载。可指定仓库内的 `yolov8n-seg.pt`，仍使用新测量管线。 |
 | `BIRD_CORE_FRACTION` | `0.5` | 开运算比例系数 `f`，有效范围 `0 < f ≤ 1`。 |
+| `BIRD_CORS_ORIGINS` | `null,http://127.0.0.1:8000,http://localhost:8000` | 允许跨域调用 API 的来源（逗号分隔）。默认覆盖从磁盘打开 `index.html`（来源 `null`）与本机页面；把静态页托管到别处时在此填其来源。 |
 
 例如，使用仓库内的旧模型权重启动服务：
 
