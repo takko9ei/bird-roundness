@@ -6,6 +6,19 @@ installing the FastAPI / OpenCV / YOLO stack.
 
 DEFAULT_CORE_FRACTION = 0.5
 
+# The documented workflow opens index.html from disk (origin "null") and
+# calls the API on 127.0.0.1:8000. Anything beyond that — e.g. hosting the
+# static page elsewhere — must opt in via BIRD_CORS_ORIGINS.
+DEFAULT_CORS_ORIGINS = ("null", "http://127.0.0.1:8000", "http://localhost:8000")
+
+
+def parse_cors_origins(raw: str | None) -> list[str]:
+    """Parse BIRD_CORS_ORIGINS (comma-separated); blank uses the defaults."""
+    if raw is None or raw.strip() == "":
+        return list(DEFAULT_CORS_ORIGINS)
+    origins = [part.strip() for part in raw.split(",") if part.strip()]
+    return origins or list(DEFAULT_CORS_ORIGINS)
+
 
 def parse_core_fraction(raw: str | None) -> float:
     """Parse BIRD_CORE_FRACTION; raise ValueError with a clear message.
